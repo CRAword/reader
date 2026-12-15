@@ -52,23 +52,39 @@ button{font:inherit;color:inherit;cursor:pointer}
 #shelf-view{position:fixed;inset:0;display:flex;flex-direction:column}
 .topbar{
   flex:none;display:flex;align-items:center;gap:8px;
-  padding:calc(env(safe-area-inset-top) + 10px) 14px 10px;
+  padding:calc(env(safe-area-inset-top) + 10px) 12px 10px;
   background:var(--bar);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
   border-bottom:1px solid var(--line);
 }
-.brand{font-size:14px;font-weight:600;letter-spacing:.02em;flex:1}
+.brand{flex:none;font-size:13px;font-weight:600;letter-spacing:.02em}
+.searchbox{
+  flex:1;min-width:0;display:flex;align-items:center;gap:6px;
+  height:34px;padding:0 10px;border-radius:9px;
+  background:var(--bg);border:1px solid var(--line);
+}
+.searchbox .sicon{flex:none;color:var(--fg-dim)}
+#searchInput{
+  flex:1;min-width:0;height:100%;border:0;background:transparent;outline:none;
+  color:var(--fg);font-family:inherit;font-size:16px;padding:0;
+}
+#searchInput::placeholder{color:var(--fg-dim);font-size:13px}
+#searchInput::-webkit-search-cancel-button{display:none}
+.sclear{
+  flex:none;border:0;background:transparent;color:var(--fg-dim);
+  font-size:16px;line-height:1;padding:0 2px;
+}
 #shelf{
   flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;
-  padding:12px 12px calc(env(safe-area-inset-bottom) + 28px);
+  padding:10px 12px calc(env(safe-area-inset-bottom) + 28px);
 }
 
 .book{
-  position:relative;overflow:hidden;border-radius:14px;margin-bottom:10px;
+  position:relative;overflow:hidden;border-radius:12px;margin-bottom:8px;
   background:#c9483f;
 }
 .book-inner{
-  position:relative;z-index:2;padding:14px;
-  background:var(--card);border:1px solid var(--line);border-radius:14px;
+  position:relative;z-index:2;padding:11px 14px 12px;
+  background:var(--card);border:1px solid var(--line);border-radius:12px;
   transition:transform .22s cubic-bezier(.32,.72,.36,1);
 }
 .book.swiped .book-inner{transform:translateX(-80px)}
@@ -76,18 +92,19 @@ button{font:inherit;color:inherit;cursor:pointer}
   position:absolute;top:0;right:0;bottom:0;width:80px;z-index:1;
   border:0;background:#c9483f;color:#fff;font-size:13px;letter-spacing:.05em;
 }
-.bk-head{display:flex;align-items:flex-start;gap:10px}
+.bk-main{display:flex;align-items:baseline;gap:10px}
 .bk-title{
-  flex:1;margin:0;font-size:14px;font-weight:600;line-height:1.45;
-  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
+  flex:1;min-width:0;margin:0;font-size:14px;font-weight:600;line-height:1.45;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
 }
-.bk-pct{flex:none;font-size:12px;color:var(--accent);font-variant-numeric:tabular-nums;padding-top:2px}
-.bk-meta{margin-top:6px;font-size:11px;color:var(--fg-dim)}
-.progress{margin-top:11px;height:4px;border-radius:2px;background:var(--line);overflow:hidden}
-.progress i{display:block;height:100%;border-radius:2px;background:linear-gradient(90deg,#9dbcd8,var(--accent))}
-.bk-foot{margin-top:11px;display:flex;align-items:center;gap:10px}
-.bk-pos{flex:1;font-size:11px;color:var(--fg-dim);line-height:1.5;
-  display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
+.bk-pct{flex:none;font-size:11px;color:var(--accent);font-variant-numeric:tabular-nums}
+.bk-pct.none{color:var(--fg-dim)}
+.bk-meta{
+  margin-top:3px;font-size:11px;color:var(--fg-dim);line-height:1.5;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.bk-line{position:absolute;left:0;right:0;bottom:0;height:2px;background:var(--line)}
+.bk-line i{display:block;height:100%;background:linear-gradient(90deg,#9dbcd8,var(--accent))}
 
 .empty{padding:56px 24px;text-align:center;color:var(--fg-dim)}
 .empty svg{opacity:.35;margin-bottom:16px}
@@ -271,8 +288,15 @@ body[data-theme="dark"] .seg button.on{background:#2a2f36}
 <!-- 书架 -->
 <div id="shelf-view">
   <header class="topbar">
-    <div class="brand">本地阅读</div>
-    <button class="btn primary" id="importBtn">导入 HTML</button>
+    <div class="brand">书架</div>
+    <div class="searchbox">
+      <svg class="sicon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+        <circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/>
+      </svg>
+      <input id="searchInput" type="search" placeholder="搜索书名 / 作者" autocomplete="off" spellcheck="false">
+      <button class="sclear" id="searchClear" hidden>×</button>
+    </div>
+    <button class="btn primary" id="importBtn">导入</button>
   </header>
   <main id="shelf"></main>
 </div>
@@ -645,45 +669,33 @@ body[data-theme="dark"] .seg button.on{background:#2a2f36}
 
   /* ================= 书架 ================= */
   const shelf = $('shelf');
-  const state = { books: [], book: null, ci: 0, ratio: 0 };
+  const state = { books: [], book: null, ci: 0, ratio: 0, q: '' };
 
   function fmtChars(n) {
     if (!n) return '';
     return n >= 10000 ? (n / 10000).toFixed(1) + ' 万字' : n + ' 字';
   }
-  function relTime(ts) {
-    if (!ts) return '';
-    const d = Date.now() - ts;
-    if (d < 60000) return '刚刚';
-    if (d < 3600000) return Math.floor(d / 60000) + ' 分钟前';
-    if (d < 86400000) return Math.floor(d / 3600000) + ' 小时前';
-    if (d < 86400000 * 30) return Math.floor(d / 86400000) + ' 天前';
-    return new Date(ts).toLocaleDateString('zh-CN');
-  }
-
   function bookHTML(b) {
     const p = getProg(b.id);
     const total = b.chapters.length;
     const ci = p ? Math.min(p.ci || 0, total - 1) : 0;
     const ratio = p ? (p.ratio || 0) : 0;
     const pct = Math.round(((ci + ratio) / total) * 100);
-    const metaBits = [b.author || '未署名', total + ' 章', fmtChars(b.chars)].filter(Boolean);
-    const posText = p
-      ? '读到 ' + (b.chapters[ci] ? b.chapters[ci].title : '') + ' · ' + relTime(p.t)
-      : '还没有开始读';
+    const author = b.author || '未署名';
+    const metaText = p
+      ? author + ' · 读到 ' + (ci + 1) + '/' + total + ' 章'
+      : author + ' · 未读 · ' + total + ' 章';
     return '<article class="book" data-id="' + b.id + '">' +
       '<button class="book-del" data-act="del">删除</button>' +
       '<div class="book-inner">' +
-        '<div class="bk-head">' +
+        '<div class="bk-main">' +
           '<h3 class="bk-title">' + esc(b.title) + '</h3>' +
-          '<span class="bk-pct">' + pct + '%</span>' +
+          (p
+            ? '<span class="bk-pct">' + pct + '%</span>'
+            : '<span class="bk-pct none">未读</span>') +
         '</div>' +
-        '<div class="bk-meta">' + metaBits.map(esc).join(' · ') + '</div>' +
-        '<div class="progress"><i style="width:' + pct + '%"></i></div>' +
-        '<div class="bk-foot">' +
-          '<span class="bk-pos">' + esc(posText) + '</span>' +
-          '<button class="btn primary" data-act="open">' + (p ? '继续阅读' : '开始阅读') + '</button>' +
-        '</div>' +
+        '<div class="bk-meta">' + esc(metaText) + '</div>' +
+        '<div class="bk-line"><i style="width:' + pct + '%"></i></div>' +
       '</div>' +
     '</article>';
   }
@@ -712,8 +724,38 @@ body[data-theme="dark"] .seg button.on{background:#2a2f36}
       const tb = (pb && pb.t) || b.importedAt || 0;
       return tb - ta;
     });
-    shelf.innerHTML = state.books.length ? state.books.map(bookHTML).join('') : EMPTY_HTML;
+    paintShelf();
   }
+
+  function paintShelf() {
+    const q = String(state.q || '').toLowerCase().replace(/\s+/g, '');
+    if (!state.books.length) { shelf.innerHTML = EMPTY_HTML; return; }
+    const list = q
+      ? state.books.filter(b => ((b.title || '') + (b.author || '')).toLowerCase().replace(/\s+/g, '').indexOf(q) >= 0)
+      : state.books;
+    if (!list.length) {
+      shelf.innerHTML = '<div class="empty"><p class="empty-title">没有找到匹配的书</p><p class="empty-desc">换个书名或作者关键词试试。</p></div>';
+      return;
+    }
+    shelf.innerHTML = list.map(bookHTML).join('');
+  }
+
+  /* ---------- 搜索 ---------- */
+  const searchInput = $('searchInput');
+  const searchClear = $('searchClear');
+
+  searchInput.addEventListener('input', () => {
+    state.q = searchInput.value;
+    searchClear.hidden = !state.q;
+    paintShelf();
+  });
+  searchClear.addEventListener('click', () => {
+    searchInput.value = '';
+    state.q = '';
+    searchClear.hidden = true;
+    paintShelf();
+    searchInput.focus();
+  });
 
   /* ================= 导入 ================= */
   const fileInput = $('fileInput');
