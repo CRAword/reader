@@ -1,5 +1,5 @@
 /* 离线缓存：首次联网加载后，断网也能打开 */
-const CACHE = 'reader-v3';
+const CACHE = 'reader-v4';
 
 const ASSETS = [
   './',

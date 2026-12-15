@@ -460,17 +460,9 @@ body[data-theme="dark"] .seg button.on{background:#2a2f36}
       </div>
       <div class="sep"></div>
       <div class="srow line"><span class="lb">翻页</span>
-        <div class="seg dense" id="segFlip">
-          <button data-v="cover">覆盖</button>
+        <div class="seg" id="segFlip">
           <button data-v="slide">滑动</button>
-          <button data-v="none">无动画</button>
           <button data-v="scroll">滚动</button>
-        </div>
-      </div>
-      <div class="srow line"><span class="lb">字体</span>
-        <div class="seg" id="segFont">
-          <button data-v="serif">宋体</button>
-          <button data-v="sans">黑体</button>
         </div>
       </div>
       <div class="srow line"><span class="lb">主题</span>
@@ -516,14 +508,14 @@ body[data-theme="dark"] .seg button.on{background:#2a2f36}
   /* ================= 偏好设置 ================= */
   const PREF_KEY = 'reader-prefs';
   const prefs = Object.assign(
-    { fs: 20, ls: 0, lh: 1.9, pg: 0.5, font: 'serif', theme: 'beige', flip: 'cover' },
+    { fs: 20, ls: 0, lh: 1.9, pg: 0.5, theme: 'beige', flip: 'slide' },
     (() => { try { return JSON.parse(localStorage.getItem(PREF_KEY) || '{}'); } catch (e) { return {}; } })()
   );
   prefs.fs = Math.min(30, Math.max(16, Number(prefs.fs) || 20));
   prefs.ls = Math.min(0.3, Math.max(0, Number(prefs.ls) || 0));
   prefs.lh = Math.min(2.2, Math.max(1.3, Number(prefs.lh) || 1.9));
   prefs.pg = Math.min(2, Math.max(0, Number(prefs.pg) || 0));
-  if (prefs.flip !== 'slide' && prefs.flip !== 'none' && prefs.flip !== 'scroll') prefs.flip = 'cover';
+  if (prefs.flip !== 'scroll') prefs.flip = 'slide';
 
   // 四个滑块：范围 + 步长 + 数值显示位置
   const RANGE = {
@@ -543,9 +535,7 @@ body[data-theme="dark"] .seg button.on{background:#2a2f36}
     r.setProperty('--lh', String(prefs.lh));
     r.setProperty('--ls', prefs.ls + 'em');
     r.setProperty('--pg', prefs.pg + 'em');
-    r.setProperty('--font', prefs.font === 'sans'
-      ? '"PingFang SC","Microsoft YaHei",system-ui,sans-serif'
-      : '"Songti SC","Noto Serif SC","SimSun",serif');
+    r.setProperty('--font', '"Songti SC","Noto Serif SC","SimSun",serif');
     document.body.dataset.theme = prefs.theme;
     const tc = prefs.theme === 'dark' ? '#14161a' : (prefs.theme === 'white' ? '#ffffff' : '#f6f2e8');
     const m = document.querySelector('meta[name="theme-color"]');
@@ -556,7 +546,6 @@ body[data-theme="dark"] .seg button.on{background:#2a2f36}
 
   function syncControls() {
     markOn('segFlip', prefs.flip);
-    markOn('segFont', prefs.font);
     markOn('segTheme', prefs.theme);
     Object.keys(RANGE).forEach(k => {
       const cfg = RANGE[k];
@@ -1062,7 +1051,6 @@ body[data-theme="dark"] .seg button.on{background:#2a2f36}
 
   // 滚动模式：不切页，只有纵向滚动；无动画：切页但没有过渡
   function isScrollMode() { return prefs.flip === 'scroll'; }
-  function isMotion() { return prefs.flip === 'cover' || prefs.flip === 'slide'; }
 
   function applyMode() {
     readerView.classList.toggle('scroll-mode', isScrollMode());
@@ -1084,6 +1072,9 @@ body[data-theme="dark"] .seg button.on{background:#2a2f36}
     const entering = readerView.hidden;
     $('shelf-view').hidden = true;
     readerView.hidden = false;
+    tocPanel.hidden = true;
+    setPanel.hidden = true;
+    noteSheet.hidden = true;
     applyMode();
     renderChapter(state.ci, state.ratio, true);
     if (entering) history.pushState({ v: 'reader' }, '');
@@ -1338,58 +1329,15 @@ body[data-theme="dark"] .seg button.on{background:#2a2f36}
     scrollSaveTimer = setTimeout(savePos, 420);
   }
 
-  function makeGhost(p) {
-    const g = pages.cloneNode(true);
-    g.id = '';
-    g.className = 'pg-strip ghost';
-    applyX(g, pageX(p));
-    viewport.appendChild(g);
-    return g;
-  }
-
   function animateTo(np) {
-    if (!isMotion()) { commitPage(np); return; }
-    const dir = np > view.page ? 1 : -1;
-    const target = pageX(np);
     animating = true;
-
-    if (prefs.flip === 'slide') {
-      pages.classList.add('anim');
-      applyX(pages, target);
-      setTimeout(() => {
-        pages.classList.remove('anim');
-        animating = false;
-        commitPage(np);
-      }, FLIP_MS + 30);
-      return;
-    }
-
-    const g = makeGhost(np);
-    if (dir > 0) {
-      // 覆盖：新页从右侧盖上来，旧页不动
-      g.classList.add('g-top');
-      g.getBoundingClientRect();
-      g.classList.add('anim');
-      applyX(g, target);
-      setTimeout(() => {
-        applyX(pages, target);
-        g.remove();
-        animating = false;
-        commitPage(np);
-      }, FLIP_MS + 30);
-    } else {
-      // 往回翻：当前页向右滑走，露出上一页
-      applyX(g, pageX(np));
-      g.getBoundingClientRect();
-      pages.classList.add('anim');
-      applyX(pages, target);
-      setTimeout(() => {
-        pages.classList.remove('anim');
-        g.remove();
-        animating = false;
-        commitPage(np);
-      }, FLIP_MS + 30);
-    }
+    pages.classList.add('anim');
+    applyX(pages, pageX(np));
+    setTimeout(() => {
+      pages.classList.remove('anim');
+      animating = false;
+      commitPage(np);
+    }, FLIP_MS + 30);
   }
 
   /* ---------- 手势：点两侧翻页，点中间显隐工具栏，横向拖拽跟手 ---------- */
@@ -1400,7 +1348,7 @@ body[data-theme="dark"] .seg button.on{background:#2a2f36}
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     drag = {
       id: e.pointerId, x0: e.clientX, y0: e.clientY, t0: Date.now(),
-      dx: 0, moved: false, dir: 0, np: 0, inRange: false, limit: 0, ghost: null
+      dx: 0, moved: false, dir: 0, np: 0, inRange: false, limit: 0
     };
     try { viewport.setPointerCapture(e.pointerId); } catch (err) {}
   });
@@ -1436,20 +1384,12 @@ body[data-theme="dark"] .seg button.on{background:#2a2f36}
 
   function beginDrag(dx) {
     const dir = dx < 0 ? 1 : -1;
-    const np = view.page + dir;
-    const inRange = np >= 0 && np < view.count;
     drag.moved = true;
     drag.dir = dir;
-    drag.np = np;
-    drag.inRange = inRange;
-    drag.limit = inRange ? view.W : view.W * 0.3;
+    drag.np = view.page + dir;
+    drag.inRange = drag.np >= 0 && drag.np < view.count;
+    drag.limit = drag.inRange ? view.W : view.W * 0.3;
     pages.classList.remove('anim');
-    if (prefs.flip === 'cover' && inRange) {
-      const g = makeGhost(np);
-      if (dir > 0) g.classList.add('g-top');
-      applyX(g, dir > 0 ? pageX(view.page) : pageX(np));
-      drag.ghost = g;
-    }
   }
 
   function moveDrag(dx) {
@@ -1459,8 +1399,7 @@ body[data-theme="dark"] .seg button.on{background:#2a2f36}
       const over = Math.abs(d) - lim;
       d = (d < 0 ? -1 : 1) * (lim + Math.min(over * 0.35, view.W * 0.25));
     }
-    if (drag.ghost && drag.dir > 0) applyX(drag.ghost, pageX(view.page) + d);
-    else applyX(pages, pageX(view.page) + d);
+    applyX(pages, pageX(view.page) + d);
   }
 
   function endDrag(d, cancel) {
@@ -1469,32 +1408,17 @@ body[data-theme="dark"] .seg button.on{background:#2a2f36}
     const commit = !cancel && (moved > view.W * 0.22 || fast);
 
     if (commit && !d.inRange) {
-      if (d.ghost) d.ghost.remove();
       applyX(pages, pageX(view.page));
       if (d.dir > 0) nextChapter(); else prevChapterToEnd();
       return;
     }
 
     const target = (commit && d.inRange) ? d.np : view.page;
-    // 无动画：松手直接定位
-    if (!isMotion()) {
-      if (d.ghost) d.ghost.remove();
-      commitPage(target);
-      return;
-    }
-
     animating = true;
     pages.classList.add('anim');
-    if (d.ghost) d.ghost.classList.add('anim');
-    if (d.ghost) {
-      if (d.dir > 0) applyX(d.ghost, pageX(target));
-      else applyX(pages, pageX(target));
-    } else {
-      applyX(pages, pageX(target));
-    }
+    applyX(pages, pageX(target));
     setTimeout(() => {
       pages.classList.remove('anim');
-      if (d.ghost) d.ghost.remove();
       animating = false;
       commitPage(target);
     }, FLIP_MS + 30);
@@ -1623,7 +1547,7 @@ body[data-theme="dark"] .seg button.on{background:#2a2f36}
     });
   });
 
-  [['segFlip', 'flip'], ['segFont', 'font'], ['segTheme', 'theme']].forEach(([segId, key]) => {
+  [['segFlip', 'flip'], ['segTheme', 'theme']].forEach(([segId, key]) => {
     $(segId).addEventListener('click', e => {
       const b = e.target.closest('button[data-v]');
       if (!b) return;
@@ -1632,11 +1556,9 @@ body[data-theme="dark"] .seg button.on{background:#2a2f36}
       prefs[key] = b.dataset.v;
       applyPrefs(true);
       if (key === 'flip') {
-        const r = currentRatio();
         applyMode();
         repaginate(r);
       }
-      else if (key === 'font') repaginate();
     });
   });
 
