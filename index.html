@@ -63,10 +63,19 @@ button{font:inherit;color:inherit;cursor:pointer}
 }
 
 .book{
-  background:var(--card);border:1px solid var(--line);border-radius:14px;
-  padding:14px;margin-bottom:10px;
+  position:relative;overflow:hidden;border-radius:14px;margin-bottom:10px;
+  background:#c9483f;
 }
-.book:active{border-color:var(--accent)}
+.book-inner{
+  position:relative;z-index:2;padding:14px;
+  background:var(--card);border:1px solid var(--line);border-radius:14px;
+  transition:transform .22s cubic-bezier(.32,.72,.36,1);
+}
+.book.swiped .book-inner{transform:translateX(-80px)}
+.book-del{
+  position:absolute;top:0;right:0;bottom:0;width:80px;z-index:1;
+  border:0;background:#c9483f;color:#fff;font-size:13px;letter-spacing:.05em;
+}
 .bk-head{display:flex;align-items:flex-start;gap:10px}
 .bk-title{
   flex:1;margin:0;font-size:14px;font-weight:600;line-height:1.45;
@@ -79,7 +88,6 @@ button{font:inherit;color:inherit;cursor:pointer}
 .bk-foot{margin-top:11px;display:flex;align-items:center;gap:10px}
 .bk-pos{flex:1;font-size:11px;color:var(--fg-dim);line-height:1.5;
   display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
-.bk-actions{flex:none;display:flex;gap:8px}
 
 .empty{padding:56px 24px;text-align:center;color:var(--fg-dim)}
 .empty svg{opacity:.35;margin-bottom:16px}
@@ -234,7 +242,26 @@ body[data-theme="dark"] .seg button.on{background:#2a2f36}
 
 [hidden]{display:none !important}
 
+/* 弹窗 */
+#dialog{position:fixed;inset:0;z-index:80;display:flex;align-items:center;justify-content:center;padding:22px}
+#dialog .mask{position:absolute;inset:0;background:rgba(0,0,0,.42);animation:fade .18s ease}
+#dialog .dlg{
+  position:relative;width:100%;max-width:340px;
+  background:var(--card);border-radius:16px;padding:18px;
+  box-shadow:0 16px 44px rgba(0,0,0,.22);animation:popIn .2s cubic-bezier(.32,.72,.36,1);
+}
+.dlg-title{font-size:14px;font-weight:600;line-height:1.5;margin-bottom:10px}
+.dlg-body{font-size:12px;line-height:1.85;color:var(--fg-dim);margin-bottom:16px;white-space:pre-line}
+.dlg-actions{display:flex;flex-direction:column;gap:8px}
+.dlg-actions button{
+  font-size:13px;padding:11px;border-radius:10px;
+  border:1px solid var(--line);background:transparent;color:var(--fg);
+}
+.dlg-actions button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+.dlg-actions button.danger{color:#c9483f;border-color:#e3c4c1}
+
 @keyframes fade{from{opacity:0}to{opacity:1}}
+@keyframes popIn{from{opacity:0;transform:scale(.96)}to{opacity:1;transform:scale(1)}}
 @keyframes slideIn{from{transform:translateX(100%)}to{transform:translateX(0)}}
 @keyframes slideUp{from{transform:translateY(100%)}to{transform:translateY(0)}}
 </style>
@@ -321,6 +348,16 @@ body[data-theme="dark"] .seg button.on{background:#2a2f36}
   </div>
 
   <div id="toast"></div>
+</div>
+
+<!-- 通用弹窗 -->
+<div id="dialog" hidden>
+  <div class="mask" data-dlg-cancel="1"></div>
+  <div class="dlg">
+    <div class="dlg-title" id="dlgTitle"></div>
+    <div class="dlg-body" id="dlgBody"></div>
+    <div class="dlg-actions" id="dlgActions"></div>
+  </div>
 </div>
 
 <script>
@@ -635,16 +672,16 @@ body[data-theme="dark"] .seg button.on{background:#2a2f36}
       ? '读到 ' + (b.chapters[ci] ? b.chapters[ci].title : '') + ' · ' + relTime(p.t)
       : '还没有开始读';
     return '<article class="book" data-id="' + b.id + '">' +
-      '<div class="bk-head">' +
-        '<h3 class="bk-title">' + esc(b.title) + '</h3>' +
-        '<span class="bk-pct">' + pct + '%</span>' +
-      '</div>' +
-      '<div class="bk-meta">' + metaBits.map(esc).join(' · ') + '</div>' +
-      '<div class="progress"><i style="width:' + pct + '%"></i></div>' +
-      '<div class="bk-foot">' +
-        '<span class="bk-pos">' + esc(posText) + '</span>' +
-        '<div class="bk-actions">' +
-          '<button class="btn ghost" data-act="del">删除</button>' +
+      '<button class="book-del" data-act="del">删除</button>' +
+      '<div class="book-inner">' +
+        '<div class="bk-head">' +
+          '<h3 class="bk-title">' + esc(b.title) + '</h3>' +
+          '<span class="bk-pct">' + pct + '%</span>' +
+        '</div>' +
+        '<div class="bk-meta">' + metaBits.map(esc).join(' · ') + '</div>' +
+        '<div class="progress"><i style="width:' + pct + '%"></i></div>' +
+        '<div class="bk-foot">' +
+          '<span class="bk-pos">' + esc(posText) + '</span>' +
           '<button class="btn primary" data-act="open">' + (p ? '继续阅读' : '开始阅读') + '</button>' +
         '</div>' +
       '</div>' +
@@ -684,20 +721,89 @@ body[data-theme="dark"] .seg button.on{background:#2a2f36}
   function pickFile() { fileInput.click(); }
 
   $('importBtn').addEventListener('click', pickFile);
+
+  /* ---------- 弹窗 ---------- */
+  function showDialog(opt) {
+    return new Promise(resolve => {
+      const dlg = $('dialog');
+      $('dlgTitle').textContent = opt.title || '';
+      $('dlgBody').innerHTML = opt.body || '';
+      const box = $('dlgActions');
+      box.innerHTML = '';
+      let done = false;
+      const finish = v => {
+        if (done) return;
+        done = true;
+        dlg.hidden = true;
+        resolve(v);
+      };
+      (opt.actions || []).forEach(a => {
+        const btn = document.createElement('button');
+        btn.textContent = a.label;
+        if (a.kind) btn.className = a.kind;
+        btn.addEventListener('click', () => finish(a.value));
+        box.appendChild(btn);
+      });
+      dlg.querySelector('.mask').onclick = () => finish('cancel');
+      dlg.hidden = false;
+    });
+  }
+
+  /* ---------- 左滑露出删除 ---------- */
+  let swipedAt = 0;
+  function closeSwipe() {
+    [...shelf.querySelectorAll('.book.swiped')].forEach(c => c.classList.remove('swiped'));
+  }
+  function openSwipe(card) {
+    closeSwipe();
+    if (!card) return;
+    card.classList.add('swiped');
+    swipedAt = Date.now();
+  }
+
+  let sw = null;
+  shelf.addEventListener('touchstart', e => {
+    if (e.touches.length !== 1) return;
+    sw = { card: e.target.closest('.book'), x: e.touches[0].clientX, y: e.touches[0].clientY };
+  }, { passive: true });
+
+  shelf.addEventListener('touchend', e => {
+    const rec = sw;
+    sw = null;
+    if (!rec || !rec.card) return;
+    const t = e.changedTouches[0];
+    if (!t) return;
+    const dx = t.clientX - rec.x;
+    const dy = t.clientY - rec.y;
+    if (Math.abs(dx) < 36 || Math.abs(dx) < Math.abs(dy) * 1.4) return;
+    if (dx < 0) openSwipe(rec.card);
+    else { closeSwipe(); swipedAt = Date.now(); }
+  }, { passive: true });
+
   shelf.addEventListener('click', e => {
     if (e.target.id === 'emptyImport') { pickFile(); return; }
+    const del = e.target.closest('.book-del');
+    if (del) { askDelete(del.closest('.book').dataset.id); return; }
+    if (Date.now() - swipedAt < 200) return;
     const card = e.target.closest('.book');
-    if (!card) return;
-    const id = card.dataset.id;
-    const act = e.target.closest('[data-act]');
-    if (act && act.dataset.act === 'del') { askDelete(id); return; }
-    openBook(id);
+    if (!card) { closeSwipe(); return; }
+    if (card.classList.contains('swiped')) { closeSwipe(); return; }
+    closeSwipe();
+    openBook(card.dataset.id);
   });
 
   async function askDelete(id) {
     const b = state.books.find(x => x.id === id);
     if (!b) return;
-    if (!confirm('删除《' + b.title + '》？\n阅读进度也会一起清除。')) return;
+    const choice = await showDialog({
+      title: '删除《' + b.title + '》',
+      body: '阅读进度会一起清除。之后重新导入可以恢复书籍，但进度从第 1 章开始。',
+      actions: [
+        { label: '删除', kind: 'danger', value: 'ok' },
+        { label: '取消', value: 'cancel' }
+      ]
+    });
+    if (choice !== 'ok') { closeSwipe(); return; }
     await dbDel(id);
     delProg(id);
     await renderShelf();
@@ -712,10 +818,25 @@ body[data-theme="dark"] .seg button.on{background:#2a2f36}
     try {
       const raw = await readText(file);
       const book = parseNovel(raw, file.name);
-      const exist = await dbGet(book.id);
-      if (exist) {
-        if (!confirm('《' + book.title + '》之前导入过，是否覆盖？')) { toast('已取消'); return; }
+      const all = await dbAll();
+      const same = all.find(b => b.title === book.title && b.author === book.author);
+
+      if (same) {
+        const choice = await showDialog({
+          title: '《' + book.title + '》已在书架',
+          body: '原有：' + same.chapters.length + ' 章 · ' + fmtChars(same.chars) + '\n' +
+                '本次：' + book.chapters.length + ' 章 · ' + fmtChars(book.chars) + '\n\n' +
+                '覆盖会沿用原有阅读进度；作为新书则另存一条，原书保留。',
+          actions: [
+            { label: '覆盖（保留阅读进度）', kind: 'primary', value: 'replace' },
+            { label: '作为新书导入', value: 'new' },
+            { label: '取消', value: 'cancel' }
+          ]
+        });
+        if (choice !== 'replace' && choice !== 'new') { toast('已取消'); return; }
+        book.id = choice === 'replace' ? same.id : ('c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5));
       }
+
       await dbPut(book);
       await renderShelf();
       toast('已导入《' + book.title + '》，共 ' + book.chapters.length + ' 章', 2600);
@@ -749,9 +870,22 @@ body[data-theme="dark"] .seg button.on{background:#2a2f36}
     $('tocSub').textContent = [b.author || '未署名', b.chapters.length + ' 章', fmtChars(b.chars)].filter(Boolean).join(' · ');
     buildToc();
 
+    const entering = readerView.hidden;
     $('shelf-view').hidden = true;
     readerView.hidden = false;
     renderChapter(state.ci, state.ratio, true);
+    if (entering) history.pushState({ v: 'reader' }, '');
+  }
+
+  function exitReader() {
+    if (readerView.hidden) return;
+    savePos();
+    tocPanel.hidden = true;
+    setPanel.hidden = true;
+    readerView.hidden = true;
+    $('shelf-view').hidden = false;
+    state.book = null;
+    renderShelf();
   }
 
   function buildToc() {
@@ -818,21 +952,36 @@ body[data-theme="dark"] .seg button.on{background:#2a2f36}
   }
 
   function gotoChapter(ci) {
+    if (!state.book) return;
     const total = state.book.chapters.length;
     if (ci < 0 || ci >= total) return;
     renderChapter(ci, 0, false);
   }
   function nextChapter() { gotoChapter(state.ci + 1); }
   function prevChapter() { gotoChapter(state.ci - 1); }
+  // 连续阅读：回到上一章的末尾
+  function prevChapterToEnd() {
+    if (!state.book || state.ci <= 0) return;
+    renderChapter(state.ci - 1, 1, false);
+  }
 
   prevBtn.addEventListener('click', prevChapter);
   nextBtn.addEventListener('click', nextChapter);
-  $('backBtn').addEventListener('click', async () => {
-    savePos();
-    readerView.hidden = true;
-    $('shelf-view').hidden = false;
-    state.book = null;
-    await renderShelf();
+
+  $('backBtn').addEventListener('click', () => {
+    if (history.state && history.state.v === 'reader') history.back();
+    else exitReader();
+  });
+
+  // 系统返回手势：先关面板，再退阅读，不会直接离开站点
+  window.addEventListener('popstate', () => {
+    if (!tocPanel.hidden || !setPanel.hidden) {
+      tocPanel.hidden = true;
+      setPanel.hidden = true;
+      history.pushState({ v: 'reader' }, '');
+      return;
+    }
+    exitReader();
   });
 
   // 章内导航按钮
@@ -856,13 +1005,13 @@ body[data-theme="dark"] .seg button.on{background:#2a2f36}
       if (atBottom()) nextChapter();
       else content.scrollBy({ top: step, behavior: 'smooth' });
     } else {
-      if (atTop()) prevChapter();
+      if (atTop()) prevChapterToEnd();
       else content.scrollBy({ top: -step, behavior: 'smooth' });
     }
     setTimeout(savePos, 420);
   }
 
-  // 横滑切章
+  // 左右滑 = 上一页 / 下一页（不再切章）
   let touchX = 0, touchY = 0, touchT = 0, swiped = false;
   content.addEventListener('touchstart', e => {
     if (e.touches.length !== 1) return;
@@ -877,9 +1026,12 @@ body[data-theme="dark"] .seg button.on{background:#2a2f36}
     if (!t) return;
     const dx = t.clientX - touchX;
     const dy = t.clientY - touchY;
-    if (Math.abs(dx) > 64 && Math.abs(dx) > Math.abs(dy) * 1.6 && Date.now() - touchT < 700) {
+    // 跳过贴近屏幕边缘的滑动，避免和系统返回手势抢
+    const fromEdge = touchX < 24 || touchX > window.innerWidth - 24;
+    if (fromEdge) return;
+    if (Math.abs(dx) > 56 && Math.abs(dx) > Math.abs(dy) * 1.5 && Date.now() - touchT < 700) {
       swiped = true;
-      if (dx < 0) nextChapter(); else prevChapter();
+      turnPage(dx < 0 ? 1 : -1);
       setTimeout(() => { swiped = false; }, 400);
     }
   }, { passive: true });
