@@ -220,7 +220,7 @@ button{font:inherit;color:inherit;cursor:pointer}
   padding:0 14px env(safe-area-inset-bottom);
   font-size:10px;color:var(--fg-dim);
   border-top:1px solid var(--line);
-  background:color-mix(in srgb, var(--bg) 86%, transparent);
+  background:var(--bg);
   pointer-events:none;transition:opacity .18s;
 }
 #statusBar .nm{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
@@ -1050,6 +1050,7 @@ body[data-theme="dark"] .seg button.on{background:#2a2f36}
   const FLIP_MS = 200;     // 翻页动画时长
   const view = { W: 0, H: 0, count: 1, page: 0 };
   let animating = false;
+  let autoNextTimer = null;
 
   // 滚动模式：不切页，只有纵向滚动；无动画：切页但没有过渡
   function isScrollMode() { return prefs.flip === 'scroll'; }
@@ -1178,6 +1179,7 @@ body[data-theme="dark"] .seg button.on{background:#2a2f36}
     if (!ch) return;
     state.ci = ci;
     animating = false;
+    clearTimeout(autoNextTimer);
     [...viewport.querySelectorAll('.ghost')].forEach(g => g.remove());
     pages.classList.remove('anim');
     pages.innerHTML = chapterHTML(ch);
@@ -1488,11 +1490,23 @@ body[data-theme="dark"] .seg button.on{background:#2a2f36}
     else setBars(!readerView.classList.contains('bars'));
   });
 
+  // 滚动模式：更新页码 + 滚到底自动续下一章
   viewport.addEventListener('scroll', () => {
     if (!isScrollMode() || !state.book) return;
     updateChrome();
     clearTimeout(scrollSaveTimer);
     scrollSaveTimer = setTimeout(savePos, 220);
+
+    clearTimeout(autoNextTimer);
+    const max = viewport.scrollHeight - viewport.clientHeight;
+    if (max > 0 && viewport.scrollTop >= max - 2) {
+      autoNextTimer = setTimeout(() => {
+        if (!isScrollMode() || !state.book) return;
+        const m = viewport.scrollHeight - viewport.clientHeight;
+        if (m <= 0 || viewport.scrollTop < m - 2) return;
+        if (state.ci < state.book.chapters.length - 1) nextChapter();
+      }, 360);
+    }
   }, { passive: true });
 
   let rzTimer = null;
