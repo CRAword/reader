@@ -229,6 +229,20 @@ button{font:inherit;color:inherit;cursor:pointer}
 #reader-view:not(.bars) #readerBot{transform:translateY(100%)}
 #reader-view.bars #statusBar{opacity:0}
 
+/* 滚动模式：不切页，恢复纵向滚动 */
+#reader-view.scroll-mode #viewport{
+  overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;
+  touch-action:pan-y;user-select:text;-webkit-user-select:text;
+}
+#reader-view.scroll-mode .pg-strip{
+  position:relative;
+  width:100% !important;height:auto !important;
+  column-width:auto !important;column-gap:normal !important;
+  transform:none !important;background:transparent;
+  padding-bottom:calc(env(safe-area-inset-bottom) + 64px);
+}
+#reader-view.scroll-mode .ghost{display:none}
+
 /* 目录 */
 #tocPanel{position:absolute;inset:0;z-index:40}
 #tocPanel[hidden]{display:none}
@@ -302,6 +316,8 @@ button{font:inherit;color:inherit;cursor:pointer}
   flex:1;font-size:12px;padding:7px 0;border:0;border-radius:8px;
   background:transparent;color:var(--fg-dim);
 }
+.seg.dense{gap:4px}
+.seg.dense button{font-size:11px;padding:7px 0;letter-spacing:-.02em}
 .seg button.on{background:var(--card);color:var(--fg);font-weight:600;
   box-shadow:0 1px 4px rgba(0,0,0,.09)}
 body[data-theme="dark"] .seg button.on{background:#2a2f36}
@@ -444,9 +460,11 @@ body[data-theme="dark"] .seg button.on{background:#2a2f36}
       </div>
       <div class="sep"></div>
       <div class="srow line"><span class="lb">翻页</span>
-        <div class="seg" id="segFlip">
+        <div class="seg dense" id="segFlip">
           <button data-v="cover">覆盖</button>
           <button data-v="slide">滑动</button>
+          <button data-v="none">无动画</button>
+          <button data-v="scroll">滚动</button>
         </div>
       </div>
       <div class="srow line"><span class="lb">字体</span>
@@ -505,7 +523,7 @@ body[data-theme="dark"] .seg button.on{background:#2a2f36}
   prefs.ls = Math.min(0.3, Math.max(0, Number(prefs.ls) || 0));
   prefs.lh = Math.min(2.2, Math.max(1.3, Number(prefs.lh) || 1.9));
   prefs.pg = Math.min(2, Math.max(0, Number(prefs.pg) || 0));
-  if (prefs.flip !== 'slide') prefs.flip = 'cover';
+  if (prefs.flip !== 'slide' && prefs.flip !== 'none' && prefs.flip !== 'scroll') prefs.flip = 'cover';
 
   // 四个滑块：范围 + 步长 + 数值显示位置
   const RANGE = {
@@ -1042,6 +1060,14 @@ body[data-theme="dark"] .seg button.on{background:#2a2f36}
   const view = { W: 0, H: 0, count: 1, page: 0 };
   let animating = false;
 
+  // 滚动模式：不切页，只有纵向滚动；无动画：切页但没有过渡
+  function isScrollMode() { return prefs.flip === 'scroll'; }
+  function isMotion() { return prefs.flip === 'cover' || prefs.flip === 'slide'; }
+
+  function applyMode() {
+    readerView.classList.toggle('scroll-mode', isScrollMode());
+  }
+
   async function openBook(id) {
     const b = await dbGet(id);
     if (!b) { toast('书籍不存在，请重新导入'); return; }
@@ -1058,6 +1084,7 @@ body[data-theme="dark"] .seg button.on{background:#2a2f36}
     const entering = readerView.hidden;
     $('shelf-view').hidden = true;
     readerView.hidden = false;
+    applyMode();
     renderChapter(state.ci, state.ratio, true);
     if (entering) history.pushState({ v: 'reader' }, '');
   }
@@ -1145,10 +1172,22 @@ body[data-theme="dark"] .seg button.on{background:#2a2f36}
     pages.classList.remove('anim');
     pages.innerHTML = chapterHTML(ch);
 
-    measureLayout();
-    view.count = countPages();
-    view.page = Math.min(view.count - 1, Math.max(0, Math.round((ratio || 0) * view.count)));
-    applyX(pages, pageX(view.page));
+    if (isScrollMode()) {
+      view.count = 1;
+      view.page = 0;
+      const r = Math.min(1, Math.max(0, ratio || 0));
+      const put = () => {
+        const max = viewport.scrollHeight - viewport.clientHeight;
+        viewport.scrollTop = max > 0 ? r * max : 0;
+      };
+      put();
+      requestAnimationFrame(put);
+    } else {
+      measureLayout();
+      view.count = countPages();
+      view.page = Math.min(view.count - 1, Math.max(0, Math.round((ratio || 0) * view.count)));
+      applyX(pages, pageX(view.page));
+    }
 
     updateChrome();
     markToc();
@@ -1161,31 +1200,56 @@ body[data-theme="dark"] .seg button.on{background:#2a2f36}
     const b = state.book;
     if (!b) return;
     const total = b.chapters.length;
-    const pct = ((state.ci + (view.page + 1) / view.count) / total) * 100;
-    sbPg.textContent = (view.page + 1) + '/' + view.count + ' ' + pct.toFixed(1) + '%';
+    if (isScrollMode()) {
+      const pct = ((state.ci + currentRatio()) / total) * 100;
+      sbPg.textContent = pct.toFixed(1) + '%';
+    } else {
+      const pct = ((state.ci + (view.page + 1) / view.count) / total) * 100;
+      sbPg.textContent = (view.page + 1) + '/' + view.count + ' ' + pct.toFixed(1) + '%';
+    }
     chapStrip.textContent = b.chapters[state.ci].title;
     rTitle.textContent = b.title;
     prevBtn.disabled = state.ci <= 0;
     nextBtn.disabled = state.ci >= total - 1;
   }
 
+  // 章内进度：分页模式按页，滚动模式按滚动位置
+  function currentRatio() {
+    if (isScrollMode()) {
+      const max = viewport.scrollHeight - viewport.clientHeight;
+      return max > 0 ? Math.min(1, Math.max(0, viewport.scrollTop / max)) : 0;
+    }
+    return view.count > 0 ? view.page / view.count : 0;
+  }
+
   function savePos() {
     if (!state.book) return;
-    state.ratio = view.count > 0 ? view.page / view.count : 0;
+    state.ratio = currentRatio();
     setProg(state.book.id, { ci: state.ci, ratio: state.ratio, t: Date.now() });
   }
 
-  // 字号 / 间距变化后重排：按百分比回到原来看的位置
-  function repaginate() {
+  // 字号 / 间距 / 翻页模式变化后重排：按百分比回到原来看的位置
+  function repaginate(fixedRatio) {
     if (!state.book || readerView.hidden) return;
-    const ratio = view.count > 0 ? view.page / view.count : 0;
+    const ratio = typeof fixedRatio === 'number' ? fixedRatio : currentRatio();
     animating = false;
     [...viewport.querySelectorAll('.ghost')].forEach(g => g.remove());
     pages.classList.remove('anim');
-    measureLayout();
-    view.count = countPages();
-    view.page = Math.min(view.count - 1, Math.max(0, Math.round(ratio * view.count)));
-    applyX(pages, pageX(view.page));
+    if (isScrollMode()) {
+      view.count = 1;
+      view.page = 0;
+      const put = () => {
+        const max = viewport.scrollHeight - viewport.clientHeight;
+        viewport.scrollTop = max > 0 ? ratio * max : 0;
+      };
+      put();
+      requestAnimationFrame(put);
+    } else {
+      measureLayout();
+      view.count = countPages();
+      view.page = Math.min(view.count - 1, Math.max(0, Math.round(ratio * view.count)));
+      applyX(pages, pageX(view.page));
+    }
     updateChrome();
     savePos();
   }
@@ -1248,6 +1312,7 @@ body[data-theme="dark"] .seg button.on{background:#2a2f36}
 
   function turn(dir) {
     if (!state.book || animating) return;
+    if (isScrollMode()) { turnScroll(dir); return; }
     const np = view.page + dir;
     if (np >= 0 && np < view.count) { animateTo(np); return; }
     if (dir > 0) {
@@ -1255,6 +1320,22 @@ body[data-theme="dark"] .seg button.on{background:#2a2f36}
     } else if (state.ci > 0) {
       prevChapterToEnd();
     }
+  }
+
+  // 滚动模式：点半屏滚动一屏，到底进下一章
+  let scrollSaveTimer = null;
+  function turnScroll(dir) {
+    const h = viewport.clientHeight;
+    const max = viewport.scrollHeight - viewport.clientHeight;
+    if (dir > 0) {
+      if (viewport.scrollTop >= max - 4) nextChapter();
+      else viewport.scrollBy({ top: h * 0.86, behavior: 'smooth' });
+    } else {
+      if (viewport.scrollTop <= 4) prevChapterToEnd();
+      else viewport.scrollBy({ top: -h * 0.86, behavior: 'smooth' });
+    }
+    clearTimeout(scrollSaveTimer);
+    scrollSaveTimer = setTimeout(savePos, 420);
   }
 
   function makeGhost(p) {
@@ -1267,6 +1348,7 @@ body[data-theme="dark"] .seg button.on{background:#2a2f36}
   }
 
   function animateTo(np) {
+    if (!isMotion()) { commitPage(np); return; }
     const dir = np > view.page ? 1 : -1;
     const target = pageX(np);
     animating = true;
@@ -1314,7 +1396,7 @@ body[data-theme="dark"] .seg button.on{background:#2a2f36}
   let drag = null;
 
   viewport.addEventListener('pointerdown', e => {
-    if (!state.book || animating) return;
+    if (!state.book || animating || isScrollMode()) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     drag = {
       id: e.pointerId, x0: e.clientX, y0: e.clientY, t0: Date.now(),
@@ -1393,10 +1475,17 @@ body[data-theme="dark"] .seg button.on{background:#2a2f36}
       return;
     }
 
+    const target = (commit && d.inRange) ? d.np : view.page;
+    // 无动画：松手直接定位
+    if (!isMotion()) {
+      if (d.ghost) d.ghost.remove();
+      commitPage(target);
+      return;
+    }
+
     animating = true;
     pages.classList.add('anim');
     if (d.ghost) d.ghost.classList.add('anim');
-    const target = (commit && d.inRange) ? d.np : view.page;
     if (d.ghost) {
       if (d.dir > 0) applyX(d.ghost, pageX(target));
       else applyX(pages, pageX(target));
@@ -1422,10 +1511,11 @@ body[data-theme="dark"] .seg button.on{background:#2a2f36}
     else setBars(!readerView.classList.contains('bars'));
   }
 
-  // 折叠档案块：直接浮层展开，不重排正文
+  // 折叠档案块：直接浮层展开，不重排正文（滚动模式下走原生展开）
   pages.addEventListener('click', e => {
     const sm = e.target.closest('summary');
     if (!sm) return;
+    if (isScrollMode()) return;
     e.preventDefault();
     const det = sm.closest('details');
     if (!det) return;
@@ -1443,6 +1533,25 @@ body[data-theme="dark"] .seg button.on{background:#2a2f36}
     if (e.key === 'ArrowRight' || e.key === 'ArrowDown' || e.key === ' ') { e.preventDefault(); turn(1); }
     else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') { e.preventDefault(); turn(-1); }
   });
+
+  // 滚动模式：点两侧翻一屏，点中间显隐工具栏
+  viewport.addEventListener('click', e => {
+    if (!isScrollMode() || !state.book || animating) return;
+    const t = e.target;
+    if (t && t.closest && t.closest('summary, a')) return;
+    const r = viewport.getBoundingClientRect();
+    const x = (e.clientX - r.left) / r.width;
+    if (x < 0.25) turn(-1);
+    else if (x > 0.75) turn(1);
+    else setBars(!readerView.classList.contains('bars'));
+  });
+
+  viewport.addEventListener('scroll', () => {
+    if (!isScrollMode() || !state.book) return;
+    updateChrome();
+    clearTimeout(scrollSaveTimer);
+    scrollSaveTimer = setTimeout(savePos, 220);
+  }, { passive: true });
 
   let rzTimer = null;
   window.addEventListener('resize', () => {
@@ -1518,9 +1627,16 @@ body[data-theme="dark"] .seg button.on{background:#2a2f36}
     $(segId).addEventListener('click', e => {
       const b = e.target.closest('button[data-v]');
       if (!b) return;
+      if (b.dataset.v === prefs[key]) return;
+      const r = key === 'flip' ? currentRatio() : 0;   // 切换前先记住位置
       prefs[key] = b.dataset.v;
       applyPrefs(true);
-      if (key === 'font') repaginate();
+      if (key === 'flip') {
+        const r = currentRatio();
+        applyMode();
+        repaginate(r);
+      }
+      else if (key === 'font') repaginate();
     });
   });
 
