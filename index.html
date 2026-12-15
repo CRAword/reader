@@ -227,6 +227,16 @@ button{font:inherit;color:inherit;cursor:pointer}
 #statusBar .pg{flex:none;font-variant-numeric:tabular-nums;letter-spacing:.02em;white-space:nowrap}
 #statusBar .pg i{font-style:normal;margin-left:9px}
 
+#nextTip{
+  position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 38px);
+  transform:translateX(-50%);z-index:16;
+  padding:6px 12px;border-radius:999px;
+  background:rgba(20,22,26,.78);color:#fff;
+  font-size:11px;line-height:1;letter-spacing:.02em;
+  white-space:nowrap;pointer-events:none;
+  animation:fade .16s ease;
+}
+
 #reader-view:not(.bars) #topArea{transform:translateY(-100%)}
 #reader-view:not(.bars) #readerBot{transform:translateY(100%)}
 #reader-view.bars #statusBar{opacity:0}
@@ -399,6 +409,7 @@ body[data-theme="dark"] .seg button.on{background:#2a2f36}
 
   <div id="viewport"><article id="pages" class="pg-strip"></article></div>
 
+  <div id="nextTip" hidden>本章已完 · 即将进入下一章</div>
   <footer id="statusBar">
     <span class="nm" id="sbName"></span>
     <span class="pg" id="sbPg"></span>
@@ -1179,7 +1190,7 @@ body[data-theme="dark"] .seg button.on{background:#2a2f36}
     if (!ch) return;
     state.ci = ci;
     animating = false;
-    clearTimeout(autoNextTimer);
+    cancelAutoNext();
     [...viewport.querySelectorAll('.ghost')].forEach(g => g.remove());
     pages.classList.remove('anim');
     pages.innerHTML = chapterHTML(ch);
@@ -1490,23 +1501,39 @@ body[data-theme="dark"] .seg button.on{background:#2a2f36}
     else setBars(!readerView.classList.contains('bars'));
   });
 
-  // 滚动模式：更新页码 + 滚到底自动续下一章
+  // 滚动模式：更新页码 + 滚到底提示并续下一章（一碰屏幕或回滚就取消）
+  function cancelAutoNext() {
+    clearTimeout(autoNextTimer);
+    const tip = $('nextTip');
+    if (tip) tip.hidden = true;
+  }
+
   viewport.addEventListener('scroll', () => {
     if (!isScrollMode() || !state.book) return;
     updateChrome();
     clearTimeout(scrollSaveTimer);
     scrollSaveTimer = setTimeout(savePos, 220);
 
-    clearTimeout(autoNextTimer);
     const max = viewport.scrollHeight - viewport.clientHeight;
-    if (max > 0 && viewport.scrollTop >= max - 2) {
+    if (max > 0 && viewport.scrollTop >= max - 2 && state.ci < state.book.chapters.length - 1) {
+      if (autoNextTimer) return;
+      $('nextTip').hidden = false;
       autoNextTimer = setTimeout(() => {
+        autoNextTimer = null;
         if (!isScrollMode() || !state.book) return;
         const m = viewport.scrollHeight - viewport.clientHeight;
         if (m <= 0 || viewport.scrollTop < m - 2) return;
         if (state.ci < state.book.chapters.length - 1) nextChapter();
-      }, 360);
+      }, 1200);
+    } else {
+      cancelAutoNext();
+      autoNextTimer = null;
     }
+  }, { passive: true });
+
+  // 手指一碰屏幕就取消自动切章
+  viewport.addEventListener('pointerdown', () => {
+    if (isScrollMode()) { cancelAutoNext(); autoNextTimer = null; }
   }, { passive: true });
 
   let rzTimer = null;
