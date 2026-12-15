@@ -219,11 +219,13 @@ button{font:inherit;color:inherit;cursor:pointer}
   height:calc(env(safe-area-inset-bottom) + 26px);
   padding:0 14px env(safe-area-inset-bottom);
   font-size:10px;color:var(--fg-dim);
-  background:color-mix(in srgb, var(--bg) 76%, transparent);
+  border-top:1px solid var(--line);
+  background:color-mix(in srgb, var(--bg) 86%, transparent);
   pointer-events:none;transition:opacity .18s;
 }
 #statusBar .nm{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-#statusBar .pg{flex:none;font-variant-numeric:tabular-nums;letter-spacing:.02em}
+#statusBar .pg{flex:none;font-variant-numeric:tabular-nums;letter-spacing:.02em;white-space:nowrap}
+#statusBar .pg i{font-style:normal;margin-left:9px}
 
 #reader-view:not(.bars) #topArea{transform:translateY(-100%)}
 #reader-view:not(.bars) #readerBot{transform:translateY(100%)}
@@ -239,7 +241,7 @@ button{font:inherit;color:inherit;cursor:pointer}
   width:100% !important;height:auto !important;
   column-width:auto !important;column-gap:normal !important;
   transform:none !important;background:transparent;
-  padding-bottom:calc(env(safe-area-inset-bottom) + 64px);
+  padding-bottom:calc(env(safe-area-inset-bottom) + 58px);
 }
 #reader-view.scroll-mode .ghost{display:none}
 
@@ -1124,6 +1126,23 @@ body[data-theme="dark"] .seg button.on{background:#2a2f36}
     pages.style.height = H + 'px';
     pages.style.columnWidth = (W - PAD * 2) + 'px';
     pages.style.columnGap = (PAD * 2) + 'px';
+    const cs = getComputedStyle(pages);
+    view.colH = H - (parseFloat(cs.paddingTop) || 0) - (parseFloat(cs.paddingBottom) || 0);
+  }
+
+  // 滚动模式也按列量一次页数，保证两种翻页方式页码完全一致
+  function measurePagesViaColumns() {
+    readerView.classList.remove('scroll-mode');
+    measureLayout();
+    const n = countPages();
+    readerView.classList.add('scroll-mode');
+    return n;
+  }
+
+  function syncScrollPage() {
+    const step = view.colH > 0 ? view.colH : (view.H || window.innerHeight) - 60;
+    const p = Math.floor(viewport.scrollTop / step);
+    view.page = Math.min(view.count - 1, Math.max(0, p));
   }
 
   // 页数：看末尾标记落在第几列
@@ -1164,7 +1183,7 @@ body[data-theme="dark"] .seg button.on{background:#2a2f36}
     pages.innerHTML = chapterHTML(ch);
 
     if (isScrollMode()) {
-      view.count = 1;
+      view.count = measurePagesViaColumns();
       view.page = 0;
       const r = Math.min(1, Math.max(0, ratio || 0));
       const put = () => {
@@ -1172,7 +1191,7 @@ body[data-theme="dark"] .seg button.on{background:#2a2f36}
         viewport.scrollTop = max > 0 ? r * max : 0;
       };
       put();
-      requestAnimationFrame(put);
+      requestAnimationFrame(() => { put(); updateChrome(); });
     } else {
       measureLayout();
       view.count = countPages();
@@ -1191,13 +1210,12 @@ body[data-theme="dark"] .seg button.on{background:#2a2f36}
     const b = state.book;
     if (!b) return;
     const total = b.chapters.length;
-    if (isScrollMode()) {
-      const pct = ((state.ci + currentRatio()) / total) * 100;
-      sbPg.textContent = pct.toFixed(1) + '%';
-    } else {
-      const pct = ((state.ci + (view.page + 1) / view.count) / total) * 100;
-      sbPg.textContent = (view.page + 1) + '/' + view.count + ' ' + pct.toFixed(1) + '%';
-    }
+    if (isScrollMode()) syncScrollPage();
+    const pct = ((state.ci + (isScrollMode() ? currentRatio() : (view.page + 1) / view.count)) / total) * 100;
+    sbPg.innerHTML =
+      '<i>第' + (state.ci + 1) + '章</i>' +
+      '<i>' + (view.page + 1) + '/' + view.count + '</i>' +
+      '<i>' + pct.toFixed(1) + '%</i>';
     chapStrip.textContent = b.chapters[state.ci].title;
     rTitle.textContent = b.title;
     prevBtn.disabled = state.ci <= 0;
@@ -1227,14 +1245,14 @@ body[data-theme="dark"] .seg button.on{background:#2a2f36}
     [...viewport.querySelectorAll('.ghost')].forEach(g => g.remove());
     pages.classList.remove('anim');
     if (isScrollMode()) {
-      view.count = 1;
+      view.count = measurePagesViaColumns();
       view.page = 0;
       const put = () => {
         const max = viewport.scrollHeight - viewport.clientHeight;
         viewport.scrollTop = max > 0 ? ratio * max : 0;
       };
       put();
-      requestAnimationFrame(put);
+      requestAnimationFrame(() => { put(); updateChrome(); });
     } else {
       measureLayout();
       view.count = countPages();
